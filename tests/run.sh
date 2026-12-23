@@ -98,11 +98,13 @@ scenarios() {
   expect_output "other bundled opt-in rules still trigger" "(empty_count)"
 
   project excluded
-  mkdir -p build DerivedData .build Generated Sources
+  mkdir -p build DerivedData .build SubPkg/.build A/B/.build Generated Sources
   clean_file Sources/Clean.swift
   force_unwrap_file build/Unwrap.swift
   force_unwrap_file DerivedData/Unwrap.swift
   force_unwrap_file .build/Unwrap.swift
+  force_unwrap_file SubPkg/.build/Unwrap.swift
+  force_unwrap_file A/B/.build/Unwrap.swift
   run "$cli" lint
   expect_success "bundled excluded paths apply to the project"
   force_unwrap_file Generated/Unwrap.swift
@@ -111,6 +113,33 @@ scenarios() {
   expect_success "local excluded paths add to the bundled ones"
   run find . -name '.swift-coding-standard.*'
   if [[ -z "$output" ]]; then ok "temporary config is removed"; else fail "temporary config is removed"; fi
+
+  project readonly
+  clean_file Clean.swift
+  mkdir -p DerivedData
+  force_unwrap_file DerivedData/Ignored.swift
+  chmod 0555 .
+  run "$cli" check
+  chmod 0755 .
+  expect_success "check succeeds in a read-only project directory"
+
+  project flags
+  clean_file Clean.swift
+  run "$cli" check --version
+  expect_failure "check rejects flag arguments like --version"
+  run "$cli" check --fix
+  expect_failure "check rejects flag arguments like --fix"
+  run "$cli" fmt --lint
+  expect_failure "fmt rejects flag arguments"
+  run "$cli" lint --fix
+  expect_failure "lint rejects flag arguments"
+
+  project "with spaces"
+  clean_file "My File.swift"
+  mkdir -p DerivedData
+  force_unwrap_file "DerivedData/Bad File.swift"
+  run "$cli" check
+  expect_success "check handles spaces in project and file paths"
 
   project info
   run "$cli" config-dir

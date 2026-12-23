@@ -30,10 +30,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="${GITHUB_REF_NAME#v}"
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            echo "Release ${GITHUB_REF_NAME} already exists; refusing to overwrite immutable release assets." >&2
+            exit 1
+          fi
           scripts/package-release.sh "${version}"
           archive="dist/swift-coding-standard-${version}.tar.gz"
-          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
-            gh release upload "${GITHUB_REF_NAME}" "${archive}" --clobber
-          else
-            gh release create "${GITHUB_REF_NAME}" "${archive}" --generate-notes --verify-tag
-          fi
+          gh release create "${GITHUB_REF_NAME}" "${archive}" --title "${GITHUB_REF_NAME}" --generate-notes --verify-tag

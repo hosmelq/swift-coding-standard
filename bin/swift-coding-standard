@@ -49,6 +49,13 @@ require() {
   command -v "$1" >/dev/null 2>&1 || die "$1 is not on PATH; add it to the [tools] in mise.toml" 127
 }
 
+validate_paths() {
+  local arg
+  for arg in "$@"; do
+    [[ "$arg" != -* ]] || die "options are not supported for this command ('$arg'); prefix paths starting with '-' with './'" 64
+  done
+}
+
 format_check() {
   swiftformat --base-config "$CONFIG_DIR/.swiftformat" --lint "$@"
 }
@@ -57,8 +64,9 @@ format() {
   swiftformat --base-config "$CONFIG_DIR/.swiftformat" "$@"
 }
 
-# SwiftLint resolves `excluded` relative to the directory of the config file, so
-# the bundled config is linted from a temporary copy in the current directory.
+# SwiftLint resolves `excluded` relative to the config file's directory. Write a
+# temporary copy in TMPDIR with bundled `excluded` entries resolved against $PWD
+# so linting works even in read-only working trees without creating project files.
 BASE_COPY=""
 cleanup() {
   [[ -z "$BASE_COPY" ]] || rm -f -- "$BASE_COPY"
@@ -67,15 +75,57 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+yaml_quote() {
+  local s="$1"
+  printf "'%s'" "${s//\'/\'\'}"
+}
+
+render_base_swiftlint_config() {
+  local src="$1" dst="$2" cwd="$3"
+  local in_excluded=0 line entry suffix match
+
+  : > "$dst"
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if [[ "$line" =~ ^excluded:[[:space:]]*$ ]]; then
+      in_excluded=1
+      printf '%s\n' "$line" >> "$dst"
+      continue
+    fi
+    if [[ $in_excluded -eq 1 && "$line" =~ ^[[:space:]]*-[[:space:]]+(.*)$ ]]; then
+      entry="${BASH_REMATCH[1]}"
+      if [[ "$entry" == \'*\' || "$entry" == \"*\" ]]; then
+        entry="${entry:1:${#entry}-2}"
+      fi
+      if [[ "$entry" == /* ]]; then
+        printf '  - %s\n' "$(yaml_quote "$entry")" >> "$dst"
+      elif [[ "$entry" == "**/"* && "${entry#**/}" != *"/"* ]]; then
+        suffix="${entry#**/}"
+        printf '  - %s\n' "$(yaml_quote "$cwd/$suffix")" >> "$dst"
+        while IFS= read -r match; do
+          [[ -n "$match" ]] || continue
+          printf '  - %s\n' "$(yaml_quote "$match")" >> "$dst"
+        done < <(find "$cwd" -name .git -prune -o -name "$suffix" -print -prune 2>/dev/null || true)
+      else
+        printf '  - %s\n' "$(yaml_quote "$cwd/$entry")" >> "$dst"
+      fi
+      continue
+    fi
+    in_excluded=0
+    printf '%s\n' "$line" >> "$dst"
+  done < "$src"
+}
+
 lint() {
-  BASE_COPY="$(mktemp "./.$PROGRAM.XXXXXX")" || die "cannot write to $PWD"
-  cp "$CONFIG_DIR/.swiftlint.yml" "$BASE_COPY" || die "cannot copy the bundled SwiftLint config"
+  local tmp_base="${TMPDIR:-/tmp}"
+  BASE_COPY="$(mktemp "${tmp_base%/}/.$PROGRAM.XXXXXX.yml")" || die "cannot create temporary config in $tmp_base"
+  render_base_swiftlint_config "$CONFIG_DIR/.swiftlint.yml" "$BASE_COPY" "$PWD" \
+    || die "cannot render the bundled SwiftLint config"
 
   # Later configs override earlier ones, so the local file goes last.
   local configs=(--config "$BASE_COPY")
   [[ ! -f .swiftlint.yml ]] || configs+=(--config .swiftlint.yml)
 
-  swiftlint lint --strict "${configs[@]}" "$@"
+  swiftlint lint --strict "${configs[@]}" -- "$@"
 }
 
 command="${1:-help}"
@@ -86,6 +136,7 @@ case "$command" in
     require swiftformat
     require swiftlint
     [[ $# -gt 0 ]] || set -- .
+    validate_paths "$@"
     status=0
     format_check "$@" || status=1
     lint "$@" || status=1
@@ -94,11 +145,13 @@ case "$command" in
   fmt)
     require swiftformat
     [[ $# -gt 0 ]] || set -- .
+    validate_paths "$@"
     format "$@"
     ;;
   lint)
     require swiftlint
     [[ $# -gt 0 ]] || set -- .
+    validate_paths "$@"
     lint "$@"
     ;;
   config-dir) printf '%s\n' "$CONFIG_DIR" ;;

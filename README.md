@@ -10,7 +10,7 @@ Add it to the project's `mise.toml`, next to the two tools it runs:
 
 ```toml
 [tools]
-"github:hosmelq/swift-coding-standard" = "1.0.0"
+"github:hosmelq/swift-coding-standard" = "1.0.1"
 swiftformat = "0.64.8"
 swiftlint = "0.65.1"
 
@@ -51,8 +51,9 @@ excluded:
   - Generated
 ```
 
-SwiftLint resolves `excluded` relative to the config file, so `lint` and `check` copy the bundled
-config to a temporary `.swift-coding-standard.*` file in the current directory and remove it on exit.
+SwiftLint resolves `excluded` relative to the config file, so `lint` and `check` render a temporary
+copy in `$TMPDIR` with bundled exclusions resolved against the current directory (never writing into
+the project tree, so read-only checkouts work too).
 
 ## Xcode and editors
 
