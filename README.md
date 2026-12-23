@@ -73,7 +73,7 @@ access to `hosmelq/swift-coding-standard`, store it as a secret, and expose it t
     MISE_GITHUB_TOKEN: ${{ secrets.SWIFT_CODING_STANDARD_TOKEN }}
 ```
 
-Locally, mise reads `MISE_GITHUB_TOKEN` or `GITHUB_TOKEN`.
+Locally, mise uses `MISE_GITHUB_TOKEN`, `GITHUB_TOKEN`, or `github.credential_command = "gh auth token"` in `~/.config/mise/config.toml`.
 
 ## Development
 
