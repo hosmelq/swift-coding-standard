@@ -109,10 +109,12 @@ scenarios() {
   expect_success "bundled excluded paths apply to the project"
   force_unwrap_file Generated/Unwrap.swift
   printf 'excluded:\n  - Generated\n' >.swiftlint.yml
-  run "$cli" lint
+  local isolated_tmp="$work/$label/tmp-clean"
+  mkdir -p "$isolated_tmp"
+  run env TMPDIR="$isolated_tmp" "$cli" lint
   expect_success "local excluded paths add to the bundled ones"
-  run find . -name '.swift-coding-standard.*'
-  if [[ -z "$output" ]]; then ok "temporary config is removed"; else fail "temporary config is removed"; fi
+  run find "$isolated_tmp" -name '.swift-coding-standard.*'
+  if [[ -z "$output" ]]; then ok "temporary config is removed from TMPDIR"; else fail "temporary config is removed from TMPDIR"; fi
 
   project readonly
   clean_file Clean.swift
@@ -140,6 +142,39 @@ scenarios() {
   force_unwrap_file "DerivedData/Bad File.swift"
   run "$cli" check
   expect_success "check handles spaces in project and file paths"
+
+  project "shop's app"
+  clean_file "App.swift"
+  mkdir -p DerivedData
+  force_unwrap_file "DerivedData/Bad.swift"
+  run "$cli" check
+  expect_success "check handles apostrophe in project path"
+
+  project symlink-target
+  clean_file "Clean.swift"
+  mkdir -p DerivedData .build
+  force_unwrap_file "DerivedData/Bad.swift"
+  force_unwrap_file ".build/Bad.swift"
+  ln -s "$work/$label/symlink-target" "$work/$label/symlink-entry"
+  cd "$work/$label/symlink-entry"
+  run "$cli" lint
+  expect_success "lint preserves exclusions when entered through a symlink"
+
+  project concurrent
+  clean_file "Clean.swift"
+  local conc_tmp="$work/$label/tmp-concurrent"
+  mkdir -p "$conc_tmp"
+  local pids=() c_fail=0
+  for _ in 1 2 3 4; do
+    env TMPDIR="$conc_tmp" "$cli" lint >/dev/null 2>&1 &
+    pids+=($!)
+  done
+  for pid in "${pids[@]}"; do
+    wait "$pid" || c_fail=1
+  done
+  if [[ $c_fail -eq 0 ]]; then ok "4 concurrent lint runs succeed"; else status=1; output="concurrent lint failed"; fail "4 concurrent lint runs succeed"; fi
+  run find "$conc_tmp" -name '.swift-coding-standard.*'
+  if [[ -z "$output" ]]; then ok "concurrent runs leave no temporary configs"; else fail "concurrent runs leave no temporary configs"; fi
 
   project info
   run "$cli" config-dir

@@ -10,7 +10,7 @@ Add it to the project's `mise.toml`, next to the two tools it runs:
 
 ```toml
 [tools]
-"github:hosmelq/swift-coding-standard" = "1.0.1"
+"github:hosmelq/swift-coding-standard" = "1.0.2"
 swiftformat = "0.64.8"
 swiftlint = "0.65.1"
 

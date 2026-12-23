@@ -76,8 +76,9 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 yaml_quote() {
-  local s="$1"
-  printf "'%s'" "${s//\'/\'\'}"
+  local escaped
+  escaped="$(printf '%s' "$1" | sed "s/'/''/g")"
+  printf "'%s'" "$escaped"
 }
 
 render_base_swiftlint_config() {
@@ -116,9 +117,10 @@ render_base_swiftlint_config() {
 }
 
 lint() {
-  local tmp_base="${TMPDIR:-/tmp}"
-  BASE_COPY="$(mktemp "${tmp_base%/}/.$PROGRAM.XXXXXX.yml")" || die "cannot create temporary config in $tmp_base"
-  render_base_swiftlint_config "$CONFIG_DIR/.swiftlint.yml" "$BASE_COPY" "$PWD" \
+  local tmp_base="${TMPDIR:-/tmp}" physical_pwd
+  physical_pwd="$(pwd -P)"
+  BASE_COPY="$(mktemp "${tmp_base%/}/.$PROGRAM.XXXXXX")" || die "cannot create temporary config in $tmp_base"
+  render_base_swiftlint_config "$CONFIG_DIR/.swiftlint.yml" "$BASE_COPY" "$physical_pwd" \
     || die "cannot render the bundled SwiftLint config"
 
   # Later configs override earlier ones, so the local file goes last.
