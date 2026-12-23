@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+readonly PROGRAM="swift-coding-standard"
+
+die() {
+  printf '%s: %s\n' "$PROGRAM" "$1" >&2
+  exit "${2:-1}"
+}
+
+# Follows symlinks without GNU `readlink -f`.
+script_dir() {
+  local source="${BASH_SOURCE[0]}" dir
+  while [[ -L "$source" ]]; do
+    dir="$(cd -P "$(dirname "$source")" && pwd)"
+    source="$(readlink "$source")"
+    [[ "$source" == /* ]] || source="$dir/$source"
+  done
+  cd -P "$(dirname "$source")" && pwd
+}
+
+ROOT="$(dirname "$(script_dir)")"
+if [[ -d "$ROOT/share/$PROGRAM" ]]; then
+  CONFIG_DIR="$ROOT/share/$PROGRAM"
+  VERSION_FILE="$CONFIG_DIR/VERSION"
+elif [[ -d "$ROOT/config" ]]; then
+  CONFIG_DIR="$ROOT/config"
+  VERSION_FILE="$ROOT/VERSION"
+else
+  die "bundled configuration not found next to $ROOT"
+fi
+readonly ROOT CONFIG_DIR VERSION_FILE
+
+usage() {
+  cat <<USAGE
+Usage: $PROGRAM <command> [paths...]
+
+Commands:
+  check [paths...]  Check formatting and lint (default path: .)
+  fmt [paths...]    Format Swift files (default path: .)
+  lint [paths...]   Lint Swift files (default path: .)
+  config-dir        Print the bundled configuration directory
+  version           Print the version (also --version)
+  help              Print this help (also --help)
+USAGE
+}
+
+require() {
+  command -v "$1" >/dev/null 2>&1 || die "$1 is not on PATH; add it to the [tools] in mise.toml" 127
+}
+
+format_check() {
+  swiftformat --base-config "$CONFIG_DIR/.swiftformat" --lint "$@"
+}
+
+format() {
+  swiftformat --base-config "$CONFIG_DIR/.swiftformat" "$@"
+}
+
+# SwiftLint resolves `excluded` relative to the directory of the config file, so
+# the bundled config is linted from a temporary copy in the current directory.
+BASE_COPY=""
+cleanup() {
+  [[ -z "$BASE_COPY" ]] || rm -f -- "$BASE_COPY"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+lint() {
+  BASE_COPY="$(mktemp "./.$PROGRAM.XXXXXX")" || die "cannot write to $PWD"
+  cp "$CONFIG_DIR/.swiftlint.yml" "$BASE_COPY" || die "cannot copy the bundled SwiftLint config"
+
+  # Later configs override earlier ones, so the local file goes last.
+  local configs=(--config "$BASE_COPY")
+  [[ ! -f .swiftlint.yml ]] || configs+=(--config .swiftlint.yml)
+
+  swiftlint lint --strict "${configs[@]}" "$@"
+}
+
+command="${1:-help}"
+[[ $# -eq 0 ]] || shift
+
+case "$command" in
+  check)
+    require swiftformat
+    require swiftlint
+    [[ $# -gt 0 ]] || set -- .
+    status=0
+    format_check "$@" || status=1
+    lint "$@" || status=1
+    exit "$status"
+    ;;
+  fmt)
+    require swiftformat
+    [[ $# -gt 0 ]] || set -- .
+    format "$@"
+    ;;
+  lint)
+    require swiftlint
+    [[ $# -gt 0 ]] || set -- .
+    lint "$@"
+    ;;
+  config-dir) printf '%s\n' "$CONFIG_DIR" ;;
+  version | --version) cat "$VERSION_FILE" ;;
+  help | --help | -h) usage ;;
+  *)
+    usage >&2
+    die "unknown command: $command" 64
+    ;;
+esac

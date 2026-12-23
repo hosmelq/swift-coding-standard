@@ -1,0 +1,19 @@
+[settings]
+lockfile = true
+lockfile_platforms = ["macos-arm64"]
+
+[tasks.check]
+description = "Checks the shell scripts for syntax errors."
+run = ["bash -n bin/swift-coding-standard", "bash -n scripts/package-release.sh", "bash -n tests/run.sh"]
+
+[tasks.package]
+description = "Builds the release tarball for the version in VERSION."
+run = "scripts/package-release.sh \"$(cat VERSION)\""
+
+[tasks.test]
+description = "Runs the test suite."
+run = "tests/run.sh"
+
+[tools]
+swiftformat = "0.64.8"
+swiftlint = "0.65.1"
